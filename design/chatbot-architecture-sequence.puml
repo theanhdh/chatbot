@@ -1,0 +1,141 @@
+@startuml Chatbot Architecture - Frontend to Backend Communication Flow
+
+title Dual Chat Interface: WebSocket vs Server-Sent Events (SSE)
+
+participant "Chat UI\n(Angular Component)" as UI
+participant "WebSocket Service\n(Frontend)" as WSService
+participant "SSE Service\n(Frontend)" as SSEService
+participant "Node.js Server\n(Express + ws)" as Server
+participant "WebSocket Handler\n(Backend)" as WSHandler
+participant "SSE Handler\n(Backend)" as SSEHandler
+
+== Application Initialization ==
+
+UI -> WSService: Initialize WebSocket Service
+UI -> SSEService: Initialize SSE Service
+note over WSService, SSEService: Both services start in DISCONNECTED state
+
+== WebSocket Connection Flow ==
+
+UI -> WSService: User clicks "Connect" (WebSocket)
+WSService -> WSService: updateConnectionInfo(CONNECTING)
+WSService -> WSService: create new WebSocket('ws://localhost:8080/chat')
+WSService -> Server: WebSocket handshake request
+Server -> WSHandler: Accept WebSocket connection
+WSHandler -> WSService: Connection established (onopen)
+WSService -> WSService: updateConnectionInfo(CONNECTED)
+WSService -> UI: State change: isConnected = true
+
+WSHandler -> WSService: Send welcome message\n{"type": "system", "content": "Connected to WebSocket chat server"}
+WSService -> WSService: handleIncomingMessage()
+WSService -> WSService: addSystemMessage()
+WSService -> UI: Display welcome message
+
+== SSE Connection Flow ==
+
+UI -> SSEService: User clicks "Connect" (SSE)
+SSEService -> SSEService: updateConnectionInfo(CONNECTING)
+SSEService -> SSEService: create new EventSource('http://localhost:8080/sse')
+SSEService -> Server: HTTP GET /sse request
+Server -> SSEHandler: Accept SSE connection
+note over SSEHandler: Set SSE headers:\nContent-Type: text/event-stream\nCache-Control: no-cache\nConnection: keep-alive
+
+SSEHandler -> SSEHandler: Generate unique clientId
+SSEHandler -> SSEHandler: Store client in sseClients Map
+SSEHandler -> SSEService: Send connection confirmation (onopen)
+SSEService -> SSEService: NgZone.run(() => updateConnectionInfo(CONNECTED))
+SSEService -> UI: State change: isConnected = true
+
+SSEHandler -> SSEService: Send welcome message\n{"type": "system", "content": "Connected to SSE chat server"}
+SSEService -> SSEService: NgZone.run(() => handleIncomingMessage())
+SSEService -> SSEService: addSystemMessage()
+SSEService -> UI: Display welcome message
+
+== WebSocket Message Exchange ==
+
+UI -> WSService: User sends message "hello"
+WSService -> WSService: addMessage() - Add user message to UI
+WSService -> WSService: sendMessage() via WebSocket
+WSService -> Server: Send JSON message\n{"type": "message", "content": "hello", "id": "uuid", "timestamp": "..."}
+
+Server -> WSHandler: Receive message
+WSHandler -> WSHandler: console.log('Received WebSocket message')
+
+WSHandler -> WSService: Send typing indicator\n{"type": "typing", "isTyping": true}
+WSService -> WSService: handleIncomingMessage()
+WSService -> UI: Show "Bot is typing..." indicator
+
+WSHandler -> WSHandler: setTimeout(getRandomDelay())
+note over WSHandler: Simulate bot thinking time (1-3 seconds)
+
+WSHandler -> WSService: Send typing stop\n{"type": "typing", "isTyping": false}
+WSService -> WSService: handleIncomingMessage()
+WSService -> UI: Hide typing indicator
+
+WSHandler -> WSService: Send bot response\n{"type": "message", "content": "I'm here to help!", "sender": "bot"}
+WSService -> WSService: handleIncomingMessage()
+WSService -> WSService: addBotMessage()
+WSService -> UI: Display bot response
+
+== SSE Message Exchange ==
+
+UI -> SSEService: User sends message "hello"
+SSEService -> SSEService: addMessage() - Add user message to UI
+SSEService -> SSEService: sendMessageAndHandle()
+SSEService -> Server: HTTP POST /sse/message\n{"content": "hello"}
+
+Server -> SSEHandler: Receive POST request
+SSEHandler -> SSEHandler: console.log('Received SSE message')
+SSEHandler -> SSEService: HTTP 200 response\n{"success": true, "message": "Message received and processing"}
+
+SSEHandler -> SSEHandler: broadcastToSSEClients(typing: true)
+note over SSEHandler: Broadcast to all connected SSE clients
+SSEHandler -> SSEService: Send typing indicator\ndata: {"type": "typing", "isTyping": true}
+SSEService -> SSEService: NgZone.run(() => handleIncomingMessage())
+SSEService -> UI: Show "Bot is typing..." indicator
+
+SSEHandler -> SSEHandler: setTimeout(getRandomDelay())
+note over SSEHandler: Simulate bot thinking time (1-3 seconds)
+
+SSEHandler -> SSEHandler: broadcastToSSEClients(typing: false)
+SSEHandler -> SSEService: Send typing stop\ndata: {"type": "typing", "isTyping": false}
+SSEService -> SSEService: NgZone.run(() => handleIncomingMessage())
+SSEService -> UI: Hide typing indicator
+
+SSEHandler -> SSEHandler: broadcastToSSEClients(bot response)
+SSEHandler -> SSEService: Send bot response\ndata: {"type": "message", "content": "I'm here to help!", "sender": "bot"}
+SSEService -> SSEService: NgZone.run(() => handleIncomingMessage())
+SSEService -> SSEService: addBotMessage()
+SSEService -> UI: Display bot response
+
+== Connection Management ==
+
+note over UI: Both services maintain independent connection states
+note over WSService: WebSocket: Bidirectional persistent connection
+note over SSEService: SSE: Unidirectional persistent connection + HTTP POST for sending
+
+== Heartbeat & Reconnection ==
+
+WSHandler -> WSService: (Automatic WebSocket ping/pong)
+SSEHandler -> SSEService: Send heartbeat every 30s\ndata: {"type": "heartbeat"}
+SSEService -> SSEService: Handle heartbeat silently
+
+note over WSService, SSEService: Both services implement auto-reconnection\nwith exponential backoff (max 5 attempts)
+
+== Disconnection Flow ==
+
+UI -> WSService: User clicks "Disconnect" (WebSocket)
+WSService -> WSService: websocket.close()
+WSService -> WSService: updateConnectionInfo(DISCONNECTED)
+WSService -> UI: State change: isConnected = false
+
+UI -> SSEService: User clicks "Disconnect" (SSE)
+SSEService -> SSEService: eventSource.close()
+SSEService -> SSEService: updateConnectionInfo(DISCONNECTED)
+SSEService -> UI: State change: isConnected = false
+
+Server -> SSEHandler: Client disconnect detected
+SSEHandler -> SSEHandler: Remove client from sseClients Map
+SSEHandler -> SSEHandler: console.log('SSE client disconnected')
+
+@enduml

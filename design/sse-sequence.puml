@@ -1,0 +1,161 @@
+@startuml SSE Chat Architecture - Frontend to Backend Communication Flow
+
+title Server-Sent Events (SSE) Chat Interface: Unidirectional Streaming + HTTP POST
+
+participant "Chat UI\n(Angular Component)" as UI
+participant "SSE Service\n(Frontend)" as SSEService
+participant "Node.js Server\n(Express)" as Server
+participant "SSE Handler\n(Backend)" as SSEHandler
+participant "HTTP POST Handler\n(Backend)" as PostHandler
+
+== Application Initialization ==
+
+UI -> SSEService: Initialize SSE Service
+note over SSEService: Service starts in DISCONNECTED state\nwith BehaviorSubjects for reactive state\nNgZone integration for change detection
+
+== SSE Connection Flow ==
+
+UI -> SSEService: User clicks "Connect" (SSE)
+activate SSEService
+SSEService -> SSEService: disconnect() - Clear any existing connection
+SSEService -> SSEService: updateConnectionInfo(CONNECTING)
+SSEService -> UI: State change: status = "Connecting..."
+
+SSEService -> SSEService: getOrCreateSSEClientId() from sessionStorage (unique per tab)
+SSEService -> SSEService: create new EventSource('http://localhost:8080/sse?clientId=...')
+SSEService -> Server: HTTP GET /sse?clientId=... request
+activate Server
+Server -> SSEHandler: app.get('/sse') - Accept SSE connection (with clientId)
+activate SSEHandler
+
+note right of SSEHandler
+Set SSE headers:
+Content-Type: text/event-stream
+Cache-Control: no-cache
+Connection: keep-alive
+Access-Control-Allow-Origin: *
+end note
+
+SSEHandler -> SSEHandler: Use provided clientId (from query or uuidv4())
+SSEHandler -> SSEHandler: Store client in sseClients Map
+SSEHandler -> SSEHandler: console.log(`SSE client ${clientId} connected. Total clients: ${sseClients.size}`)
+
+SSEHandler -> SSEService: Connection established (onopen event)
+SSEService -> SSEService: NgZone.run(() => updateConnectionInfo(CONNECTED), updateChatState({isConnected: true}))
+SSEService -> UI: State change: isConnected = true, status = "Connected"
+
+note right of SSEHandler
+Send initial welcome message (with clientId):
+{
+  type: 'system',
+  content: 'Connected to SSE chat server',
+  id: uuidv4(),
+  timestamp: new Date().toISOString(),
+  clientId: clientId
+}
+end note
+
+SSEHandler -> SSEService: res.write(data: welcomeData)
+SSEService -> SSEService: NgZone.run(() => onmessage event)
+SSEService -> SSEService: handleIncomingMessage(data)
+SSEService -> SSEService: addSystemMessage("Connected to SSE chat server")
+SSEService -> UI: Display welcome message in chat
+
+== SSE Heartbeat System ==
+
+SSEHandler -> SSEHandler: setInterval(heartbeat, 30000)
+note over SSEHandler: Send heartbeat every 30 seconds to keep connection alive
+
+loop Every 30 seconds
+    SSEHandler -> SSEService: Send heartbeat (data: {"type": "heartbeat", ...})
+    SSEService -> SSEService: NgZone.run(() => handleIncomingMessage())
+    SSEService -> SSEService: console.log('SSE: Heartbeat received')
+end
+
+== SSE Message Exchange ==
+
+UI -> SSEService: User types message and clicks send
+SSEService -> SSEService: addMessage() - Add user message to local state
+SSEService -> SSEService: NgZone.run(() => messagesSubject.next(updatedMessages))
+SSEService -> UI: Display user message immediately
+
+SSEService -> SSEService: getOrCreateSSEClientId() from sessionStorage
+SSEService -> SSEService: sendMessageAndHandle(content)
+SSEService -> SSEService: sendMessage(content) returns Observable
+SSEService -> Server: HTTP POST /sse/message (content, clientId)
+
+Server -> PostHandler: app.post('/sse/message') - Receive message
+activate PostHandler
+PostHandler -> PostHandler: Parse content, clientId from req.body
+PostHandler -> PostHandler: console.log('Received SSE message:', content, 'from client:', clientId)
+
+PostHandler -> SSEService: HTTP 200 response (success)
+SSEService -> SSEService: console.log('SSE: Message sent successfully to server')
+
+== Bot Response Simulation (3 Per-Client Sends) ==
+
+PostHandler -> PostHandler: sendToClient(clientId, typing: true)
+PostHandler -> PostHandler: setTimeout(getRandomDelay())
+PostHandler -> PostHandler: sendToClient(clientId, typing: false)
+PostHandler -> PostHandler: sendToClient(clientId, botResponse)
+note over PostHandler: Only the originating client receives these messages
+
+PostHandler -> PostHandler: console.log('Broadcasted message to 1 SSE clients') x3
+note over PostHandler: This is why you see 3 broadcast logs: 1. Typing start, 2. Typing stop, 3. Bot message
+deactivate PostHandler
+
+== Connection Management ==
+
+note over SSEService: SSE provides unidirectional streaming from server
+note over SSEService: HTTP POST used for client-to-server messages
+note over SSEService: NgZone.run() ensures Angular change detection
+
+SSEService -> SSEService: Reconnection logic (if connection drops)
+note over SSEService: maxReconnectAttempts = 5\nreconnectInterval = 3000ms\nExponential backoff strategy
+
+== Error Handling ==
+
+SSEHandler -> SSEService: Connection error (onerror event)
+SSEService -> SSEService: NgZone.run(() => handleConnectionError())
+SSEService -> SSEService: updateConnectionInfo(ERROR)
+SSEService -> UI: Show error state
+SSEService -> SSEService: attemptReconnect() (if attempts < max)
+
+== Client Disconnect Detection ==
+
+SSEHandler -> SSEHandler: req.on('close', () => {...})
+SSEHandler -> SSEHandler: console.log(`SSE client ${clientId} disconnected`)
+SSEHandler -> SSEHandler: clientData.connected = false
+SSEHandler -> SSEHandler: sseClients.delete(clientId)
+SSEHandler -> SSEHandler: clearInterval(heartbeat)
+
+== Disconnection Flow ==
+
+UI -> SSEService: User clicks "Disconnect"
+SSEService -> SSEService: disconnect()
+SSEService -> SSEService: clearReconnectTimer()
+SSEService -> SSEService: eventSource.close()
+SSEService -> SSEService: eventSource = undefined
+SSEService -> SSEService: updateConnectionInfo(DISCONNECTED)
+SSEService -> SSEService: updateChatState({isConnected: false})
+SSEService -> UI: State change: isConnected = false, status = "Disconnected"
+
+Server -> SSEHandler: Client disconnect detected
+SSEHandler -> SSEHandler: Remove client from sseClients Map
+deactivate SSEHandler
+deactivate Server
+deactivate SSEService
+
+== Message Clearing ==
+
+UI -> SSEService: User clicks "Clear Messages"
+SSEService -> SSEService: clearMessages()
+note right of SSEService
+NgZone.run(() => {
+  messagesSubject.next([])
+  updateChatState({messages: [], isConnected: this.isConnected()})
+})
+end note
+SSEService -> UI: Clear all messages from chat display
+
+@enduml

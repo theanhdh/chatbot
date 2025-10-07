@@ -1,0 +1,117 @@
+@startuml WebSocket Chat Architecture - Frontend to Backend Communication Flow
+
+title WebSocket Chat Interface: Real-time Bidirectional Communication
+
+participant "Chat UI\n(Angular Component)" as UI
+participant "WebSocket Service\n(Frontend)" as WSService
+participant "Node.js Server\n(Express + ws)" as Server
+participant "WebSocket Handler\n(Backend)" as WSHandler
+
+== Application Initialization ==
+
+UI -> WSService: Initialize WebSocket Service
+note over WSService: Service starts in DISCONNECTED state\nwith BehaviorSubjects for reactive state
+
+== WebSocket Connection Flow ==
+
+UI -> WSService: User clicks "Connect" (WebSocket)
+activate WSService
+WSService -> WSService: updateConnectionInfo(CONNECTING)
+WSService -> UI: State change: status = "Connecting..."
+
+WSService -> WSService: create new WebSocket('ws://localhost:8080/chat')
+WSService -> Server: WebSocket handshake request
+activate Server
+Server -> WSHandler: Accept WebSocket connection
+activate WSHandler
+
+WSHandler -> WSService: Connection established (onopen event)
+WSService -> WSService: updateConnectionInfo(CONNECTED)
+WSService -> WSService: setupWebSocketEventHandlers()
+WSService -> UI: State change: isConnected = true, status = "Connected"
+
+WSHandler -> WSService: Send welcome message\n{"type": "system", "content": "Connected to WebSocket chat server", "id": "uuid", "timestamp": "..."}
+WSService -> WSService: handleIncomingMessage()
+WSService -> WSService: addSystemMessage("Connected to WebSocket chat server")
+WSService -> WSService: messagesSubject.next(updatedMessages)
+WSService -> UI: Display welcome message in chat
+
+== WebSocket Message Exchange ==
+
+UI -> WSService: User types message and clicks send
+WSService -> WSService: addMessage() - Add user message to local state
+WSService -> WSService: messagesSubject.next(updatedMessages)
+WSService -> UI: Display user message immediately
+
+WSService -> WSService: sendMessage(content) via WebSocket
+WSService -> Server: Send JSON message\n{"type": "message", "content": "hello", "id": "uuid", "timestamp": "..."}
+
+Server -> WSHandler: ws.on('message') - Receive message
+WSHandler -> WSHandler: JSON.parse(data.toString())
+WSHandler -> WSHandler: console.log('Received WebSocket message:', message)
+
+== Bot Response Simulation ==
+
+WSHandler -> WSService: Send typing indicator\n{"type": "typing", "isTyping": true, "timestamp": "..."}
+WSService -> WSService: handleIncomingMessage(data)
+WSService -> WSService: updateChatState({isTyping: true})
+WSService -> UI: Show "Bot is typing..." indicator
+
+WSHandler -> WSHandler: setTimeout(() => {...}, getRandomDelay())
+note over WSHandler: Simulate bot thinking time\n(Random delay between 1-3 seconds)
+
+WSHandler -> WSService: Send typing stop\n{"type": "typing", "isTyping": false, "timestamp": "..."}
+WSService -> WSService: handleIncomingMessage(data)
+WSService -> WSService: updateChatState({isTyping: false})
+WSService -> UI: Hide typing indicator
+
+WSHandler -> WSHandler: Generate bot response\nconst botResponse = {\n  type: 'message',\n  content: getRandomResponse(),\n  id: uuidv4(),\n  timestamp: new Date().toISOString(),\n  sender: 'bot'\n}
+
+WSHandler -> WSService: Send bot response\nws.send(JSON.stringify(botResponse))
+WSService -> WSService: handleIncomingMessage(data)
+WSService -> WSService: addBotMessage(data.content, data.id)
+WSService -> WSService: messagesSubject.next(updatedMessages)
+WSService -> UI: Display bot response in chat
+
+== Connection Management ==
+
+note over WSService: WebSocket provides persistent bidirectional connection
+note over WSService: Automatic ping/pong for connection health
+note over WSService: Auto-reconnection with exponential backoff
+
+WSService -> WSService: Reconnection logic (if connection drops)
+note over WSService: maxReconnectAttempts = 5\nreconnectInterval = 3000ms\nExponential backoff strategy
+
+== Error Handling ==
+
+WSHandler -> WSService: Connection error (onerror event)
+WSService -> WSService: handleConnectionError()
+WSService -> WSService: updateConnectionInfo(ERROR)
+WSService -> UI: Show error state
+WSService -> WSService: attemptReconnect() (if attempts < max)
+
+== Disconnection Flow ==
+
+UI -> WSService: User clicks "Disconnect"
+WSService -> WSService: disconnect()
+WSService -> WSService: websocket.close()
+WSService -> WSService: clearReconnectTimer()
+WSService -> WSService: updateConnectionInfo(DISCONNECTED)
+WSService -> WSService: updateChatState({isConnected: false})
+WSService -> UI: State change: isConnected = false, status = "Disconnected"
+
+Server -> WSHandler: WebSocket connection closed
+WSHandler -> WSHandler: console.log('WebSocket client disconnected')
+deactivate WSHandler
+deactivate Server
+deactivate WSService
+
+== Message Clearing ==
+
+UI -> WSService: User clicks "Clear Messages"
+WSService -> WSService: clearMessages()
+WSService -> WSService: messagesSubject.next([])
+WSService -> WSService: updateChatState({messages: []})
+WSService -> UI: Clear all messages from chat display
+
+@enduml

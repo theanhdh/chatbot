@@ -1,0 +1,66 @@
+<div class="chat-container">
+  <div class="container-header">
+    <h1>Dual Chat Interface</h1>
+    <p class="subtitle">WebSocket vs Server-Sent Events</p>
+  </div>
+
+  <div class="chat-windows">
+    <div class="window-section">
+      <app-chat-window
+        title="WebSocket Chat"
+        connectionType="websocket"
+        [chatState]="webSocketChatState"
+        [connectionStatus]="webSocketConnectionStatus"
+        (messagesSent)="onWebSocketMessage($event)"
+        (connectionToggled)="onWebSocketConnectionToggle()"
+        (messagesCleared)="onWebSocketClear()">
+      </app-chat-window>
+    </div>
+
+    <div class="window-section">
+      <app-chat-window
+        title="SSE Chat"
+        connectionType="sse"
+        [chatState]="sseChatState"
+        [connectionStatus]="sseConnectionStatus"
+        (messagesSent)="onSSEMessage($event)"
+        (connectionToggled)="onSSEConnectionToggle()"
+        (messagesCleared)="onSSEClear()">
+      </app-chat-window>
+    </div>
+  </div>
+
+  <div class="connection-info">
+    <div class="info-section">
+      <h3>Connection Status</h3>
+      <div class="status-grid">
+        <div class="status-item">
+          <span class="status-label">WebSocket:</span>
+          <span class="status-value" [class]="getStatusClass(webSocketConnectionStatus)">
+            {{ getStatusText(webSocketConnectionStatus) }}
+          </span>
+        </div>
+        <div class="status-item">
+          <span class="status-label">SSE:</span>
+          <span class="status-value" [class]="getStatusClass(sseConnectionStatus)">
+            {{ getStatusText(sseConnectionStatus) }}
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <div class="info-section">
+      <h3>Message Stats</h3>
+      <div class="stats-grid">
+        <div class="stat-item">
+          <span class="stat-value">{{ webSocketMessageCount }}</span>
+          <span class="stat-label">WebSocket Messages</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-value">{{ sseMessageCount }}</span>
+          <span class="stat-label">SSE Messages</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

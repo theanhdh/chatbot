@@ -1,0 +1,22 @@
+SSE and WebSocket have different security characteristics, but SSE is not inherently more secure than WebSocket. However, you are correct that with SSE (and HTTP POST for sending messages), you can leverage standard HTTP security mechanisms for each client-to-server message.
+
+SSE Security Advantages
+Each POST request (from client to server) automatically includes cookies and can include custom headers (like Authorization), so you can perform authentication and authorization on every message.
+Standard HTTP controls (CORS, CSRF protection, rate limiting, etc.) are easier to apply to POST endpoints.
+Session management is straightforward, as each POST is a normal HTTP request.
+WebSocket Security Considerations
+Cookies and headers are only sent during the initial handshake, not with each message.
+Per-message authentication is not automatic; you must implement your own protocol for sending tokens or session info in each message if you need it.
+CORS and CSRF protections are not as straightforward as with HTTP endpoints.
+Summary Table
+Feature	SSE (with POST)	WebSocket
+Cookies sent per message	✅ Yes (on POST)	❌ Only on handshake
+Custom headers per msg	✅ Yes (on POST)	❌ Not after handshake
+HTTP auth per message	✅ Yes	❌ Must implement yourself
+CORS/CSRF protection	✅ Standard HTTP	⚠️ Manual/limited
+Real-time bidirectional	❌ No (server→client only)	✅ Yes
+Conclusion
+SSE with POST allows you to use standard HTTP security for every client-to-server message, making per-message authorization and session management easier and more robust.
+WebSocket requires you to handle per-message security yourself after the connection is established.
+So, for per-message authorization and leveraging HTTP security features, SSE (with POST) is indeed easier and safer to manage than WebSocket.
+However, both can be made secure with proper implementation. The choice depends on your application's needs.
